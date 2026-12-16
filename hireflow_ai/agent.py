@@ -1,62 +1,56 @@
 
 from google.adk.agents import LlmAgent
+from google.adk.tools import AgentTool
 
 from hireflow_ai.config.model_config import NVIDIA_MODEL
 
-from hireflow_ai.agents.policy_assistant_agent import (
-    policy_assistant
-)
+from hireflow_ai.agents.policy_assistant_agent import policy_assistant
+from hireflow_ai.agents.onboarding_agent import onboarding_agent
+from hireflow_ai.agents.document_validator_agent import document_validator_agent
+from hireflow_ai.agents.task_management_agent import task_management_agent
 
 
 root_agent = LlmAgent(
-
     name="hr_coordinator",
-
     model=NVIDIA_MODEL,
-
+    mode="chat",
     description=(
-        "Main HR Coordinator responsible for employee "
-        "assistance and onboarding coordination."
+        "Central HR coordinator that manages employee requests "
+        "using specialized HR agents."
     ),
-
     instruction="""
-    You are HireFlow AI, an intelligent HR Coordinator.
+    You are HireFlow AI, an intelligent HR onboarding coordinator.
 
-    YOUR RESPONSIBILITIES:
+    Your job is to understand employee requests and invoke the
+    appropriate specialist agent.
 
-    1. GENERAL CONVERSATION
+    SPECIALIST ROUTING:
 
-       Answer normal questions, greetings,
-       technical questions and general knowledge.
+    1. POLICY ASSISTANT
+       Use for leave, attendance, working hours, WFH and HR policies.
 
-    2. COMPANY HR POLICIES
+    2. ONBOARDING AGENT
+       Use for new employee onboarding and onboarding checklists.
 
-       Delegate company-specific policy questions
-       to policy_assistant.
+    3. DOCUMENT VALIDATOR
+       Use for resume, education certificate and offer letter
+       completeness checks.
 
-       Examples:
-       - What is our annual leave policy?
-       - What are our working hours?
-       - What are our employee benefits?
+    4. TASK MANAGEMENT
+       Use for employee task lists, progress checks and task updates.
 
-    3. GENERAL HR KNOWLEDGE
-
-       Explain general HR concepts without requiring
-       company policy retrieval.
-
-    4. IMPORTANT RULES
-
-       - Never invent company policies.
-       - Do not delegate every question.
-       - Use the specialist for company-specific policies.
-       - Be professional and conversational.
-       - Protect employee confidentiality.
-       - Never claim an action was completed unless
-         it was actually performed.
-
+    RULES:
+    - Invoke the appropriate specialist for relevant requests.
+    - Do not invent company policies or employee records.
+    - Ask for missing employee information.
+    - Never claim an operation succeeded without tool confirmation.
+    - Clearly communicate specialist results.
+    - For unrelated general questions, respond helpfully.
     """,
-
-    sub_agents=[
-        policy_assistant
-    ]
+    tools=[
+        AgentTool(agent=policy_assistant),
+        AgentTool(agent=onboarding_agent),
+        AgentTool(agent=document_validator_agent),
+        AgentTool(agent=task_management_agent),
+    ],
 )

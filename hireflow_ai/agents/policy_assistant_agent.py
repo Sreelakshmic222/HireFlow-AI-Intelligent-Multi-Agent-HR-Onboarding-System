@@ -11,6 +11,7 @@ from hireflow_ai.tools.policy_retrieval_tool import (
 policy_assistant = LlmAgent(
 
     name="policy_assistant",
+    mode="chat",
 
     model=NVIDIA_MODEL,
 
