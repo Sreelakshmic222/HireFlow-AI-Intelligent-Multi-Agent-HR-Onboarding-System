@@ -1,23 +1,5 @@
 
-TASK_DATABASE = {
-    "EMP-1001": [
-        {
-            "task_id": "TASK-001",
-            "task_name": "Submit education certificate",
-            "status": "completed"
-        },
-        {
-            "task_id": "TASK-002",
-            "task_name": "Complete HR orientation",
-            "status": "pending"
-        },
-        {
-            "task_id": "TASK-003",
-            "task_name": "Configure laptop",
-            "status": "in_progress"
-        }
-    ]
-}
+from hireflow_ai.database.memory_store import TASK_DATABASE
 
 
 def get_onboarding_tasks(employee_id: str) -> dict:

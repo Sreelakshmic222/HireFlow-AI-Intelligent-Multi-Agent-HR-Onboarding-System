@@ -8,7 +8,7 @@ from hireflow_ai.agents.policy_assistant_agent import policy_assistant
 from hireflow_ai.agents.onboarding_agent import onboarding_agent
 from hireflow_ai.agents.document_validator_agent import document_validator_agent
 from hireflow_ai.agents.task_management_agent import task_management_agent
-
+from hireflow_ai.agents.it_access_agent import it_access_agent
 
 root_agent = LlmAgent(
     name="hr_coordinator",
@@ -46,11 +46,22 @@ root_agent = LlmAgent(
     - Never claim an operation succeeded without tool confirmation.
     - Clearly communicate specialist results.
     - For unrelated general questions, respond helpfully.
+5. IT ACCESS MANAGEMENT
+   Use the IT Access Agent for:
+   - Creating employee IT access requests.
+   - Checking IT access request status.
+   - Retrieving approval history.
+
+   SECURITY:
+   - Never approve or reject requests through
+     employee-facing conversations.
+   - Never claim that IT access has been provisioned.
     """,
     tools=[
         AgentTool(agent=policy_assistant),
         AgentTool(agent=onboarding_agent),
         AgentTool(agent=document_validator_agent),
         AgentTool(agent=task_management_agent),
+       AgentTool(agent=it_access_agent),
     ],
 )
