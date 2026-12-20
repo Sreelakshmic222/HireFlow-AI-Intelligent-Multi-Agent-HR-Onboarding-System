@@ -1,11 +1,12 @@
+cat > .gitignore <<'EOF'
 # Environment variables
 .env
 .env.*
+!.env.example
 
 # Python
 __pycache__/
-*.pyc
-*.pyo
+*.py[cod]
 venv/
 .venv/
 
@@ -16,12 +17,27 @@ venv/
 # Logs
 *.log
 
-# Cache
+# Testing
 .pytest_cache/
+.coverage
+htmlcov/
+
+# ADK local session data
+.adk/
+**/.adk/
 
 # Generated storage
 storage/*
 !storage/.gitkeep
 
+# Frontend
+node_modules/
+dist/
+build/
+
 # OS
 .DS_Store
+EOF
+# ADK session data
+.adk/
+**/.adk/

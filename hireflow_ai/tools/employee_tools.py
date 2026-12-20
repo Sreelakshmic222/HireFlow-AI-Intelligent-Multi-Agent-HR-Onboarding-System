@@ -1,9 +1,36 @@
 
 from datetime import datetime
-from hireflow_ai.database import memory_store
-from hireflow_ai.tools.onboarding_tools import (
-    create_onboarding_checklist
-)
+
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+
+from hireflow_ai.database.db import SessionLocal
+from hireflow_ai.database.models import Employee, OnboardingTask
+from hireflow_ai.tools.onboarding_tools import create_onboarding_checklist
+
+
+def _generate_employee_id(db):
+    """
+    Generate the next employee ID.
+    Preserve existing prototype numbering starting at EMP-1002.
+    """
+
+    employee_ids = db.scalars(
+        select(Employee.employee_id)
+    ).all()
+
+    numbers = []
+
+    for employee_id in employee_ids:
+        try:
+            numbers.append(int(employee_id.split("-")[1]))
+        except (IndexError, ValueError):
+            continue
+
+    # Start at EMP-1002 when the PostgreSQL database is empty.
+    next_number = max(numbers, default=1001) + 1
+
+    return f"EMP-{next_number}"
 
 
 def register_employee(
@@ -13,105 +40,170 @@ def register_employee(
     start_date: str
 ) -> dict:
     """
-    Register a new employee and generate onboarding tasks.
-
-    Registration creates a record pending HR review.
-    It does not approve onboarding or grant IT access.
+    Register a new employee in PostgreSQL
+    and automatically generate onboarding tasks.
     """
 
     # Validate required fields
     if not all([
-        employee_name.strip(),
-        email.strip(),
-        job_role.strip(),
-        start_date.strip()
+        employee_name and employee_name.strip(),
+        email and email.strip(),
+        job_role and job_role.strip(),
+        start_date and start_date.strip()
     ]):
         return {
             "status": "error",
             "message": "All employee fields are required."
         }
 
+    employee_name = employee_name.strip()
+    email = email.strip().lower()
+    job_role = job_role.strip()
+
     # Validate date format
     try:
-        datetime.strptime(start_date, "%Y-%m-%d")
+        parsed_start_date = datetime.strptime(
+            start_date.strip(),
+            "%Y-%m-%d"
+        ).date()
+
     except ValueError:
         return {
             "status": "error",
             "message": "Start date must use YYYY-MM-DD format."
         }
 
-    # Basic email validation
-    email = email.strip().lower()
-
+    # Validate email
     if "@" not in email or "." not in email.split("@")[-1]:
         return {
             "status": "error",
             "message": "Please provide a valid email address."
         }
 
-    # Prevent duplicate employee registration
-    for employee in memory_store.EMPLOYEE_DATABASE.values():
-        if employee["email"].lower() == email:
+    db = SessionLocal()
+
+    try:
+        # Check duplicate email
+        existing_employee = db.scalar(
+            select(Employee).where(Employee.email == email)
+        )
+
+        if existing_employee:
             return {
                 "status": "duplicate",
                 "message": "An employee with this email already exists."
             }
 
-    # Generate unique employee ID
-    employee_id = (
-        f"EMP-{memory_store.NEXT_EMPLOYEE_NUMBER}"
-    )
+        # Generate unique employee ID
+        employee_id = _generate_employee_id(db)
 
-    memory_store.NEXT_EMPLOYEE_NUMBER += 1
+        # Generate onboarding checklist
+        checklist = create_onboarding_checklist(
+            employee_name=employee_name,
+            job_role=job_role,
+            start_date=parsed_start_date.isoformat()
+        )
 
-    # Generate onboarding checklist
-    checklist = create_onboarding_checklist(
-        employee_name=employee_name.strip(),
-        job_role=job_role.strip(),
-        start_date=start_date
-    )
+        # Create employee record
+        employee = Employee(
+            employee_id=employee_id,
+            employee_name=employee_name,
+            email=email,
+            job_role=job_role,
+            start_date=parsed_start_date,
+            onboarding_status="pending_hr_review"
+        )
 
-    # Create employee record
-    employee_record = {
-        "employee_id": employee_id,
-        "employee_name": employee_name.strip(),
-        "email": email,
-        "job_role": job_role.strip(),
-        "start_date": start_date,
-        "onboarding_status": "pending_hr_review"
-    }
+        db.add(employee)
 
-    # Save employee and tasks
-    memory_store.EMPLOYEE_DATABASE[employee_id] = (
-        employee_record
-    )
+        # Save onboarding tasks
+        for task in checklist["tasks"]:
+            onboarding_task = OnboardingTask(
+                task_id=task["task_id"],
+                employee_id=employee_id,
+                task_name=task["task_name"],
+                status=task["status"]
+            )
 
-    memory_store.TASK_DATABASE[employee_id] = (
-        checklist["tasks"]
-    )
+            db.add(onboarding_task)
 
-    return {
-        "status": "success",
-        "message": "Employee registered successfully. HR review is pending.",
-        "employee": employee_record,
-        "generated_tasks": checklist["tasks"]
-    }
+        # Save employee and tasks in one transaction
+        db.commit()
+        db.refresh(employee)
+
+        employee_record = {
+            "employee_id": employee.employee_id,
+            "employee_name": employee.employee_name,
+            "email": employee.email,
+            "job_role": employee.job_role,
+            "start_date": employee.start_date.isoformat(),
+            "onboarding_status": employee.onboarding_status
+        }
+
+        generated_tasks = checklist["tasks"]
+
+        return {
+            "status": "success",
+            "message": "Employee registered successfully. HR review is pending.",
+            "employee": employee_record,
+            "generated_tasks": generated_tasks
+        }
+
+    except IntegrityError:
+        db.rollback()
+
+        return {
+            "status": "duplicate",
+            "message": "An employee with this email or ID already exists."
+        }
+
+    except Exception as error:
+        db.rollback()
+
+        return {
+            "status": "error",
+            "message": f"Employee registration failed: {str(error)}"
+        }
+
+    finally:
+        db.close()
 
 
 def get_employee_details(employee_id: str) -> dict:
-    """Retrieve employee information."""
+    """
+    Retrieve employee information from PostgreSQL.
+    """
 
-    employee = memory_store.EMPLOYEE_DATABASE.get(
-        employee_id
-    )
+    db = SessionLocal()
 
-    if employee is None:
-        return {
-            "status": "not_found",
-            "message": "Employee not found."
+    try:
+        employee = db.get(Employee, employee_id.strip())
+
+        if employee is None:
+            return {
+                "status": "not_found",
+                "message": "Employee not found."
+            }
+
+        employee_record = {
+            "employee_id": employee.employee_id,
+            "employee_name": employee.employee_name,
+            "email": employee.email,
+            "job_role": employee.job_role,
+            "start_date": employee.start_date.isoformat(),
+            "onboarding_status": employee.onboarding_status
         }
 
-    return {
-        "status": "success",
-        "employee": employee
-    }
+        return {
+            "status": "success",
+            "employee": employee_record
+        }
+
+    except Exception as error:
+        return {
+            "status": "error",
+            "message": f"Employee retrieval failed: {str(error)}"
+        }
+
+    finally:
+        db.close()

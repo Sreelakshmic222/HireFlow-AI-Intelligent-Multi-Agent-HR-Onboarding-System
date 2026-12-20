@@ -1,23 +1,60 @@
 
-from hireflow_ai.database.memory_store import TASK_DATABASE
+from sqlalchemy import select
+
+from hireflow_ai.database.db import SessionLocal
+from hireflow_ai.database.models import Employee, OnboardingTask
 
 
 def get_onboarding_tasks(employee_id: str) -> dict:
-    """Retrieve onboarding tasks for an employee."""
+    """Retrieve onboarding tasks for an employee from PostgreSQL."""
 
-    tasks = TASK_DATABASE.get(employee_id)
-
-    if tasks is None:
+    if not employee_id or not employee_id.strip():
         return {
-            "status": "not_found",
-            "message": "No onboarding records found."
+            "status": "error",
+            "message": "Employee ID is required."
         }
 
-    return {
-        "status": "success",
-        "employee_id": employee_id,
-        "tasks": tasks
-    }
+    employee_id = employee_id.strip()
+    db = SessionLocal()
+
+    try:
+        employee = db.get(Employee, employee_id)
+
+        if employee is None:
+            return {
+                "status": "not_found",
+                "message": "Employee not found."
+            }
+
+        tasks = db.scalars(
+            select(OnboardingTask)
+            .where(OnboardingTask.employee_id == employee_id)
+            .order_by(OnboardingTask.id)
+        ).all()
+
+        task_records = [
+            {
+                "task_id": task.task_id,
+                "task_name": task.task_name,
+                "status": task.status
+            }
+            for task in tasks
+        ]
+
+        return {
+            "status": "success",
+            "employee_id": employee_id,
+            "tasks": task_records
+        }
+
+    except Exception as error:
+        return {
+            "status": "error",
+            "message": f"Task retrieval failed: {str(error)}"
+        }
+
+    finally:
+        db.close()
 
 
 def update_task_status(
@@ -25,7 +62,7 @@ def update_task_status(
     task_id: str,
     status: str
 ) -> dict:
-    """Update an onboarding task status."""
+    """Update an onboarding task status in PostgreSQL."""
 
     allowed_statuses = [
         "pending",
@@ -39,24 +76,68 @@ def update_task_status(
             "message": "Invalid task status."
         }
 
-    tasks = TASK_DATABASE.get(employee_id)
-
-    if tasks is None:
+    if not employee_id or not employee_id.strip():
         return {
-            "status": "not_found",
-            "message": "Employee not found."
+            "status": "error",
+            "message": "Employee ID is required."
         }
 
-    for task in tasks:
-        if task["task_id"] == task_id:
-            task["status"] = status
+    if not task_id or not task_id.strip():
+        return {
+            "status": "error",
+            "message": "Task ID is required."
+        }
 
+    employee_id = employee_id.strip()
+    task_id = task_id.strip()
+
+    db = SessionLocal()
+
+    try:
+        employee = db.get(Employee, employee_id)
+
+        if employee is None:
             return {
-                "status": "success",
-                "updated_task": task
+                "status": "not_found",
+                "message": "Employee not found."
             }
 
-    return {
-        "status": "not_found",
-        "message": "Task not found."
-    }
+        task = db.scalar(
+            select(OnboardingTask).where(
+                OnboardingTask.employee_id == employee_id,
+                OnboardingTask.task_id == task_id
+            )
+        )
+
+        if task is None:
+            return {
+                "status": "not_found",
+                "message": "Task not found."
+            }
+
+        task.status = status
+
+        db.commit()
+        db.refresh(task)
+
+        updated_task = {
+            "task_id": task.task_id,
+            "task_name": task.task_name,
+            "status": task.status
+        }
+
+        return {
+            "status": "success",
+            "updated_task": updated_task
+        }
+
+    except Exception as error:
+        db.rollback()
+
+        return {
+            "status": "error",
+            "message": f"Task update failed: {str(error)}"
+        }
+
+    finally:
+        db.close()

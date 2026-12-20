@@ -1,0 +1,13 @@
+cat > requirements.txt <<'EOF'
+google-adk
+litellm
+python-dotenv
+pinecone
+fastapi
+uvicorn[standard]
+sqlalchemy
+psycopg[binary]
+alembic
+pypdf
+python-docx
+EOF
