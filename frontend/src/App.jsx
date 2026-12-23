@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   ChevronRight,
   CircleAlert,
+  ClipboardList,
   LayoutDashboard,
   Menu,
   Search,
@@ -17,6 +18,7 @@ import {
 } from 'lucide-react'
 import { api } from './services/api'
 import './App.css'
+import { Mail, Monitor, UserRound, ShieldCheck } from 'lucide-react'
 
 function App() {
   const [activePage, setActivePage] = useState('Overview')
@@ -43,7 +45,6 @@ function App() {
     }
   }
 
-  // Initial employee loading without synchronous state updates in the effect.
   useEffect(() => {
     let cancelled = false
 
@@ -95,6 +96,9 @@ function App() {
   const navigation = [
     { label: 'Overview', icon: LayoutDashboard },
     { label: 'Employees', icon: Users },
+    { label: 'Onboarding Tasks', icon: ClipboardList },
+    { label: 'Employee Details', icon: UserRound },
+    { label: 'HR Approvals', icon: ShieldCheck },
   ]
 
   function navigate(page) {
@@ -208,7 +212,7 @@ function App() {
               onRetry={() => loadEmployees(true)}
               onNavigate={navigate}
             />
-          ) : (
+          ) : activePage === 'Employees' ? (
             <EmployeesPage
               employees={filteredEmployees}
               loading={loading}
@@ -217,6 +221,10 @@ function App() {
               setSearch={setSearch}
               onRetry={() => loadEmployees(true)}
             />
+          ) : activePage === 'Onboarding Tasks' ? (
+            <OnboardingTasksPage employees={employees} />
+          ) : (
+            <EmployeeDetailsPage employees={employees} />
           )}
         </div>
       </main>
@@ -648,6 +656,941 @@ function EmployeesPage({
   )
 }
 
+// Onboarding task tracker
+function OnboardingTasksPage({ employees }) {
+  const [selectedEmployeeId, setSelectedEmployeeId] = useState('')
+  const [tasks, setTasks] = useState([])
+  const [loadingTasks, setLoadingTasks] = useState(false)
+  const [updatingTask, setUpdatingTask] = useState('')
+  const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
+
+  const employeeId =
+    employees.find(
+      (employee) => employee.employee_id === selectedEmployeeId,
+    )?.employee_id || employees[0]?.employee_id || ''
+
+  const selectedEmployee = employees.find(
+    (employee) => employee.employee_id === employeeId,
+  )
+
+  useEffect(() => {
+    if (!employeeId) {
+      return undefined
+    }
+
+    let cancelled = false
+
+    async function fetchTasks() {
+      try {
+        setLoadingTasks(true)
+        setError('')
+        setSuccess('')
+
+        const result = await api.getTasks(employeeId)
+
+        if (!cancelled) {
+          setTasks(result.tasks || [])
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(err.message || 'Unable to load onboarding tasks.')
+          setTasks([])
+        }
+      } finally {
+        if (!cancelled) {
+          setLoadingTasks(false)
+        }
+      }
+    }
+
+    fetchTasks()
+
+    return () => {
+      cancelled = true
+    }
+  }, [employeeId])
+
+  async function handleStatusChange(taskId, newStatus) {
+    try {
+      setUpdatingTask(taskId)
+      setError('')
+      setSuccess('')
+
+      await api.updateTaskStatus(employeeId, taskId, newStatus)
+
+      const result = await api.getTasks(employeeId)
+      setTasks(result.tasks || [])
+
+      setSuccess('Task status updated successfully!')
+    } catch (err) {
+      setError(err.message || 'Unable to update task status.')
+    } finally {
+      setUpdatingTask('')
+    }
+  }
+
+  const completedCount = tasks.filter(
+    (task) => task.status === 'completed',
+  ).length
+
+  const inProgressCount = tasks.filter(
+    (task) => task.status === 'in_progress',
+  ).length
+
+  const pendingCount = tasks.filter(
+    (task) => task.status === 'pending',
+  ).length
+
+  const progress =
+    tasks.length > 0
+      ? Math.round((completedCount / tasks.length) * 100)
+      : 0
+
+  return (
+    <>
+      <div className="welcome-section">
+        <div>
+          <p className="eyebrow">EMPLOYEE WORKFLOW</p>
+          <h2>Onboarding task tracker</h2>
+          <p>Track and manage employee onboarding progress.</p>
+        </div>
+      </div>
+
+      {employees.length === 0 ? (
+        <div className="panel empty-state">
+          No employees available. Register an employee first.
+        </div>
+      ) : (
+        <>
+          <div className="panel task-filter-panel">
+            <div className="form-group">
+              <label htmlFor="task-employee">Select employee</label>
+
+              <select
+                id="task-employee"
+                value={employeeId}
+                onChange={(event) => {
+                  setSelectedEmployeeId(event.target.value)
+                  setTasks([])
+                }}
+              >
+                {employees.map((employee) => (
+                  <option
+                    key={employee.employee_id}
+                    value={employee.employee_id}
+                  >
+                    {employee.employee_name} ({employee.employee_id})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {selectedEmployee && (
+              <div className="selected-employee-info">
+                <strong>{selectedEmployee.employee_name}</strong>
+                <span>{selectedEmployee.job_role}</span>
+                <span>{selectedEmployee.email}</span>
+              </div>
+            )}
+          </div>
+
+          {error && (
+            <div className="error-message">
+              <CircleAlert size={18} />
+              <span>{error}</span>
+            </div>
+          )}
+
+          {success && (
+            <div className="success-message">
+              <CheckCircle2 size={18} />
+              {success}
+            </div>
+          )}
+
+          <section className="stats-grid task-stats-grid">
+            <StatCard
+              icon={CheckCircle2}
+              label="Completed"
+              value={loadingTasks ? '—' : completedCount}
+              color="green"
+              description="Tasks completed"
+            />
+
+            <StatCard
+              icon={Activity}
+              label="In progress"
+              value={loadingTasks ? '—' : inProgressCount}
+              color="purple"
+              description="Currently being worked on"
+            />
+
+            <StatCard
+              icon={CalendarDays}
+              label="Pending"
+              value={loadingTasks ? '—' : pendingCount}
+              color="orange"
+              description="Tasks awaiting completion"
+            />
+
+            <StatCard
+              icon={ClipboardList}
+              label="Total tasks"
+              value={loadingTasks ? '—' : tasks.length}
+              color="blue"
+              description="Assigned onboarding tasks"
+            />
+          </section>
+
+          <div className="panel task-progress-panel">
+            <div className="panel-header">
+              <div>
+                <h3>Overall progress</h3>
+                <p>
+                  {completedCount} of {tasks.length} tasks completed
+                </p>
+              </div>
+
+              <strong className="progress-percentage">
+                {progress}%
+              </strong>
+            </div>
+
+            <div
+              className="progress-track"
+              role="progressbar"
+              aria-label="Onboarding completion progress"
+              aria-valuenow={progress}
+              aria-valuemin={0}
+              aria-valuemax={100}
+            >
+              <div
+                className="progress-fill"
+                style={{ width: `${progress}%` }}
+              />
+            </div>
+          </div>
+
+          <div className="panel task-list-panel">
+            <div className="panel-header">
+              <div>
+                <h3>Onboarding checklist</h3>
+                <p>Update task statuses as onboarding progresses.</p>
+              </div>
+            </div>
+
+            {loadingTasks ? (
+              <div className="empty-state">
+                Loading onboarding tasks...
+              </div>
+            ) : tasks.length === 0 ? (
+              <div className="empty-state">
+                No onboarding tasks found for this employee.
+              </div>
+            ) : (
+              <div className="task-list">
+                {tasks.map((task, index) => (
+                  <div className="task-row" key={task.task_id}>
+                    <div className="task-number">
+                      {String(index + 1).padStart(2, '0')}
+                    </div>
+
+                    <div className="task-details">
+                      <strong>{task.task_name}</strong>
+                      <span>{task.task_id}</span>
+                    </div>
+
+                    <StatusBadge status={task.status} />
+
+                    <div className="task-status-control">
+                      <select
+                        aria-label={`Update status for ${task.task_name}`}
+                        value={task.status}
+                        disabled={updatingTask === task.task_id}
+                        onChange={(event) =>
+                          handleStatusChange(
+                            task.task_id,
+                            event.target.value,
+                          )
+                        }
+                      >
+                        <option value="pending">Pending</option>
+                        <option value="in_progress">In progress</option>
+                        <option value="completed">Completed</option>
+                      </select>
+
+                      {updatingTask === task.task_id && (
+                        <span className="updating-label">
+                          Saving...
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </>
+      )}
+    </>
+  )
+}
+
+function EmployeeDetailsPage({ employees }) {
+  const [selectedEmployeeId, setSelectedEmployeeId] = useState(
+    employees[0]?.employee_id || '',
+  )
+  const [employee, setEmployee] = useState(null)
+  const [tasks, setTasks] = useState([])
+  const [emailDraft, setEmailDraft] = useState(null)
+  const [itRequests, setItRequests] = useState([])
+  const [loadingDetails, setLoadingDetails] = useState(false)
+  const [error, setError] = useState('')
+  const [reloadKey, setReloadKey] = useState(0)
+
+  useEffect(() => {
+    if (!selectedEmployeeId) {
+      setEmployee(null)
+      setTasks([])
+      setEmailDraft(null)
+      setItRequests([])
+      return
+    }
+
+    let cancelled = false
+
+    async function loadDetails() {
+      setLoadingDetails(true)
+      setError('')
+
+      try {
+        const results = await Promise.allSettled([
+          api.getEmployee(selectedEmployeeId),
+          api.getTasks(selectedEmployeeId),
+          api.getWelcomeEmailDraft(selectedEmployeeId),
+          api.getITAccessRequests(selectedEmployeeId),
+        ])
+
+        if (cancelled) return
+
+        const [employeeResult, taskResult, emailResult, itResult] = results
+
+        if (employeeResult.status === 'fulfilled') {
+          setEmployee(employeeResult.value.employee || null)
+        } else {
+          setEmployee(null)
+          setError(employeeResult.reason?.message || 'Unable to load employee.')
+        }
+
+        if (taskResult.status === 'fulfilled') {
+          setTasks(taskResult.value.tasks || [])
+        } else {
+          setTasks([])
+        }
+
+        if (emailResult.status === 'fulfilled') {
+          setEmailDraft(emailResult.value.email_draft || null)
+        } else {
+          setEmailDraft(null)
+        }
+
+        if (itResult.status === 'fulfilled') {
+          setItRequests(itResult.value.requests || [])
+        } else {
+          setItRequests([])
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(err.message || 'Unable to load employee details.')
+        }
+      } finally {
+        if (!cancelled) {
+          setLoadingDetails(false)
+        }
+      }
+    }
+
+    loadDetails()
+
+    return () => {
+      cancelled = true
+    }
+  }, [selectedEmployeeId], reloadKey)
+
+  const completedTasks = tasks.filter(
+    (task) => task.status === 'completed',
+  ).length
+
+  const inProgressTasks = tasks.filter(
+    (task) => task.status === 'in_progress',
+  ).length
+
+  const pendingTasks = tasks.filter(
+    (task) => task.status === 'pending',
+  ).length
+
+  const progress = tasks.length
+    ? Math.round((completedTasks / tasks.length) * 100)
+    : 0
+
+  if (employees.length === 0) {
+    return (
+      <div className="panel details-empty">
+        <Users size={30} />
+        <h3>No employees available</h3>
+        <p>Register an employee before viewing employee details.</p>
+      </div>
+    )
+  }
+
+  return (
+    <div className="employee-details-page">
+      <div className="details-selector panel">
+        <div>
+          <h2>Employee Overview</h2>
+          <p>Select an employee to view their onboarding information.</p>
+        </div>
+
+        <div className="form-group">
+          <label htmlFor="details-employee">Select employee</label>
+          <select
+            id="details-employee"
+            value={selectedEmployeeId}
+            onChange={(event) => setSelectedEmployeeId(event.target.value)}
+          >
+            {employees.map((item) => (
+              <option key={item.employee_id} value={item.employee_id}>
+                {item.employee_name} ({item.employee_id})
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {loadingDetails ? (
+        <div className="panel details-loading">
+          <div className="loading-spinner" />
+          <p>Loading employee information...</p>
+        </div>
+      ) : error ? (
+        <div className="panel">
+          <ErrorMessage
+            message={error}
+            onRetry={() => setReloadKey((previous) => previous + 1)}
+          />
+        </div>
+      ) : employee ? (
+        <>
+          <div className="panel employee-profile-panel">
+            <div className="employee-profile-heading">
+              <div className="employee-profile-avatar">
+                {employee.employee_name
+                  ?.split(' ')
+                  .map((part) => part[0])
+                  .slice(0, 2)
+                  .join('')
+                  .toUpperCase()}
+              </div>
+
+              <div className="employee-profile-name">
+                <h2>{employee.employee_name}</h2>
+                <p>{employee.job_role}</p>
+                <span>{employee.employee_id}</span>
+              </div>
+
+              <StatusBadge status={employee.onboarding_status} />
+            </div>
+
+            <div className="employee-information-grid">
+              <div>
+                <span>Email address</span>
+                <strong>{employee.email || 'Not available'}</strong>
+              </div>
+
+              <div>
+                <span>Joining date</span>
+                <strong>{employee.start_date || 'Not available'}</strong>
+              </div>
+
+              <div>
+                <span>Employee ID</span>
+                <strong>{employee.employee_id}</strong>
+              </div>
+
+              <div>
+                <span>Job role</span>
+                <strong>{employee.job_role}</strong>
+              </div>
+            </div>
+          </div>
+
+          <div className="details-section-heading">
+            <h2>Onboarding Progress</h2>
+            <span>{progress}% completed</span>
+          </div>
+
+          <div className="details-stats-grid">
+            <StatCard
+              icon={CheckCircle2}
+              label="Completed"
+              value={completedTasks}
+              color="green"
+              description="Tasks completed"
+            />
+            <StatCard
+              icon={Activity}
+              label="In Progress"
+              value={inProgressTasks}
+              color="blue"
+              description="Tasks underway"
+            />
+            <StatCard
+              icon={CircleAlert}
+              label="Pending"
+              value={pendingTasks}
+              color="orange"
+              description="Tasks remaining"
+            />
+          </div>
+
+          <div className="panel details-section">
+            <div className="details-section-heading">
+              <h3>Onboarding Checklist</h3>
+              <span>{completedTasks} of {tasks.length} completed</span>
+            </div>
+
+            <div className="details-progress-track">
+              <div
+                className="details-progress-fill"
+                style={{ width: `${progress}%` }}
+              />
+            </div>
+
+            {tasks.length === 0 ? (
+              <p className="details-empty-text">
+                No onboarding tasks found.
+              </p>
+            ) : (
+              <div className="details-task-list">
+                {tasks.map((task) => (
+                  <div className="details-task-row" key={task.task_id}>
+                    <div className="details-task-info">
+                      <strong>{task.task_name}</strong>
+                      <span>{task.task_id}</span>
+                    </div>
+                    <StatusBadge status={task.status} />
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="details-two-column">
+            <div className="panel details-section">
+              <div className="details-card-heading">
+                <Mail size={20} />
+                <h3>Welcome Email</h3>
+              </div>
+
+              {emailDraft ? (
+                <>
+                  <div className="details-email-meta">
+                    <span>Draft ID</span>
+                    <strong>{emailDraft.draft_id}</strong>
+                    <span>Recipient</span>
+                    <strong>{emailDraft.recipient}</strong>
+                    <span>Review status</span>
+                    <StatusBadge status={emailDraft.status} />
+                  </div>
+
+                  <div className="details-email-preview">
+                    <strong>{emailDraft.subject}</strong>
+                    <p>{emailDraft.body}</p>
+                  </div>
+                </>
+              ) : (
+                <p className="details-empty-text">
+                  No welcome email draft is available.
+                </p>
+              )}
+            </div>
+
+            <div className="panel details-section">
+              <div className="details-card-heading">
+                <Monitor size={20} />
+                <h3>IT Access Requests</h3>
+              </div>
+
+              {itRequests.length === 0 ? (
+                <p className="details-empty-text">
+                  No IT access requests found.
+                </p>
+              ) : (
+                <div className="details-it-list">
+                  {itRequests.map((request) => (
+                    <div
+                      className="details-it-row"
+                      key={request.request_id}
+                    >
+                      <div>
+                        <strong>{request.resource}</strong>
+                        <span>{request.request_id}</span>
+                        <small>
+                          Provisioning: {request.provisioning_status?.replaceAll('_', ' ')}
+                        </small>
+                      </div>
+
+                      <StatusBadge status={request.status} />
+
+                      {request.approved_by && (
+                        <p className="details-approval-comment">
+                          Approved by: {request.approved_by}
+                          {request.review_comment
+                            ? ` — ${request.review_comment}`
+                            : ''}
+                        </p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </>
+      ) : (
+        <div className="panel details-empty">
+          <p>Employee information is unavailable.</p>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function HRApprovalsPage({ employees }) {
+  const [requests, setRequests] = useState([])
+  const [comments, setComments] = useState({})
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [busyRequestId, setBusyRequestId] = useState('')
+  const [reloadKey, setReloadKey] = useState(0)
+  const [historyByRequest, setHistoryByRequest] = useState({})
+  const [expandedHistoryId, setExpandedHistoryId] = useState('')
+
+  useEffect(() => {
+    let cancelled = false
+
+    async function loadRequests() {
+      setLoading(true)
+      setError('')
+
+      try {
+        const results = await Promise.allSettled(
+          employees.map(async (employee) => {
+            const result = await api.getITAccessRequests(employee.employee_id)
+
+            return (result.requests || []).map((request) => ({
+              ...request,
+              employee_name:
+                request.employee_name || employee.employee_name,
+              employee_email: employee.email,
+            }))
+          })
+        )
+
+        const successfulResults = results
+          .filter((result) => result.status === 'fulfilled')
+          .flatMap((result) => result.value)
+
+        if (results.length > 0 && successfulResults.length === 0 &&
+          results.every((result) => result.status === 'rejected')) {
+          throw new Error('Could not load IT access requests.')
+        }
+
+        if (!cancelled) {
+          setRequests(successfulResults)
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(err.message || 'Failed to load approval requests.')
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false)
+        }
+      }
+    }
+
+    if (employees.length > 0) {
+      loadRequests()
+    } else {
+      setRequests([])
+      setLoading(false)
+    }
+
+    return () => {
+      cancelled = true
+    }
+  }, [employees, reloadKey])
+
+  async function handleReview(requestId, decision) {
+    const comment = comments[requestId]?.trim() || ''
+
+    if (comment.length < 5) {
+      setError('Please enter a review comment of at least 5 characters.')
+      return
+    }
+
+    setBusyRequestId(requestId)
+    setError('')
+    setNotice('')
+
+    try {
+      await api.reviewITAccessRequest(
+        requestId,
+        decision,
+        'HR-ADMIN-001',
+        comment
+      )
+
+      setNotice(`Request ${requestId} was ${decision} successfully.`)
+
+      setComments((previous) => ({
+        ...previous,
+        [requestId]: '',
+      }))
+
+      setReloadKey((previous) => previous + 1)
+    } catch (err) {
+      setError(err.message || 'Unable to review this request.')
+    } finally {
+      setBusyRequestId('')
+    }
+  }
+
+  async function toggleHistory(requestId) {
+    if (expandedHistoryId === requestId) {
+      setExpandedHistoryId('')
+      return
+    }
+
+    setExpandedHistoryId(requestId)
+
+    if (historyByRequest[requestId]) {
+      return
+    }
+
+    try {
+      const result = await api.getApprovalHistory(requestId)
+
+      setHistoryByRequest((previous) => ({
+        ...previous,
+        [requestId]: result.history || [],
+      }))
+    } catch {
+      setHistoryByRequest((previous) => ({
+        ...previous,
+        [requestId]: [],
+      }))
+    }
+  }
+
+  const pendingRequests = requests.filter(
+    (request) => request.status === 'pending_approval'
+  )
+
+  const reviewedRequests = requests.filter(
+    (request) => request.status !== 'pending_approval'
+  )
+
+  if (loading) {
+    return (
+      <div className="details-loading">
+        Loading HR approval requests...
+      </div>
+    )
+  }
+
+  return (
+    <section className="approvals-page">
+      <div className="approvals-page-heading">
+        <div>
+          <h2>HR Approval Management</h2>
+          <p>Review and manage employee IT access requests.</p>
+        </div>
+
+        <button
+          className="secondary-button"
+          onClick={() => setReloadKey((previous) => previous + 1)}
+        >
+          Refresh
+        </button>
+      </div>
+
+      <div className="approval-summary">
+        <div className="approval-summary-card">
+          <span>Pending approvals</span>
+          <strong>{pendingRequests.length}</strong>
+        </div>
+
+        <div className="approval-summary-card">
+          <span>Reviewed requests</span>
+          <strong>{reviewedRequests.length}</strong>
+        </div>
+
+        <div className="approval-summary-card">
+          <span>Total requests</span>
+          <strong>{requests.length}</strong>
+        </div>
+      </div>
+
+      {error && (
+        <div className="approval-message error-message">{error}</div>
+      )}
+
+      {notice && (
+        <div className="approval-message success-message">{notice}</div>
+      )}
+
+      <div className="approval-demo-notice">
+        Demo approver: <strong>HR-ADMIN-001</strong>. This is a demonstration
+        allowlist, not production authentication.
+      </div>
+
+      <div className="approval-section">
+        <h3>Pending IT Access Requests</h3>
+
+        {pendingRequests.length === 0 ? (
+          <div className="details-empty">
+            No pending IT access requests.
+          </div>
+        ) : (
+          <div className="approval-request-list">
+            {pendingRequests.map((request) => (
+              <article className="approval-request-card" key={request.request_id}>
+                <div className="approval-request-header">
+                  <div>
+                    <h4>{request.resource || 'IT Access Request'}</h4>
+                    <p>{request.employee_name}</p>
+                    <span>{request.employee_email}</span>
+                  </div>
+
+                  <StatusBadge status={request.status} />
+                </div>
+
+                <div className="approval-request-meta">
+                  <span>
+                    Request ID: <strong>{request.request_id}</strong>
+                  </span>
+                  <span>
+                    Employee ID: <strong>{request.employee_id}</strong>
+                  </span>
+                  <span>
+                    Provisioning:{' '}
+                    <strong>{request.provisioning_status || 'not_started'}</strong>
+                  </span>
+                </div>
+
+                <label className="approval-comment-label">
+                  HR review comment
+                </label>
+
+                <textarea
+                  className="approval-comment-input"
+                  rows={3}
+                  placeholder="Enter your reason for approving or rejecting this request..."
+                  value={comments[request.request_id] || ''}
+                  onChange={(event) =>
+                    setComments((previous) => ({
+                      ...previous,
+                      [request.request_id]: event.target.value,
+                    }))
+                  }
+                />
+
+                <div className="approval-action-row">
+                  <button
+                    className="approve-button"
+                    disabled={busyRequestId === request.request_id}
+                    onClick={() => handleReview(request.request_id, 'approved')}
+                  >
+                    {busyRequestId === request.request_id
+                      ? 'Processing...'
+                      : 'Approve'}
+                  </button>
+
+                  <button
+                    className="reject-button"
+                    disabled={busyRequestId === request.request_id}
+                    onClick={() => handleReview(request.request_id, 'rejected')}
+                  >
+                    Reject
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="approval-section">
+        <h3>Reviewed Requests</h3>
+
+        {reviewedRequests.length === 0 ? (
+          <div className="details-empty">
+            No requests have been reviewed yet.
+          </div>
+        ) : (
+          <div className="approval-reviewed-list">
+            {reviewedRequests.map((request) => (
+              <article className="approval-reviewed-card" key={request.request_id}>
+                <div>
+                  <strong>{request.resource || 'IT Access Request'}</strong>
+                  <p>{request.employee_name} · {request.request_id}</p>
+                </div>
+
+                <StatusBadge status={request.status} />
+
+                <p className="approval-provisioning-note">
+                  Provisioning status: {request.provisioning_status || 'not_started'}
+                </p>
+
+                <button
+                  className="history-button"
+                  onClick={() => toggleHistory(request.request_id)}
+                >
+                  {expandedHistoryId === request.request_id
+                    ? 'Hide approval history'
+                    : 'View approval history'}
+                </button>
+
+                {expandedHistoryId === request.request_id && (
+                  <div className="approval-history">
+                    {(historyByRequest[request.request_id] || []).length === 0 ? (
+                      <p>No approval history available.</p>
+                    ) : (
+                      historyByRequest[request.request_id].map((record, index) => (
+                        <div key={`${request.request_id}-${index}`}>
+                          <strong>
+                            {record.decision} by {record.approver_id}
+                          </strong>
+                          <p>{record.comment}</p>
+                          <span>{record.reviewed_at}</span>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                )}
+              </article>
+            ))}
+          </div>
+        )}
+      </div>
+    </section>
+  )
+}
+
 function StatCard({ icon: Icon, label, value, color, description }) {
   return (
     <div className="stat-card">
@@ -687,8 +1630,6 @@ function EmployeeRow({ employee }) {
 function StatusBadge({ status }) {
   const normalized = status?.toLowerCase() || 'unknown'
   const label = normalized.replaceAll('_', ' ')
-
-  // Use a stable CSS class while preserving the readable status label.
   const statusClass = normalized.replaceAll('_', '-')
 
   return (

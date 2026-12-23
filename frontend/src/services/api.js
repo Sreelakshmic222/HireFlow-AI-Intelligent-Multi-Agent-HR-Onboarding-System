@@ -49,4 +49,28 @@ export const api = {
         body: JSON.stringify({ status }),
       }
     ),
+
+  // Welcome email APIs
+  getWelcomeEmailDraft: (employeeId) =>
+    request(`/api/emails/${encodeURIComponent(employeeId)}`),
+
+  // IT access APIs
+  getITAccessRequests: (employeeId) =>
+    request(`/api/it-access/${encodeURIComponent(employeeId)}`),
+
+  // HR Approval APIs
+  reviewITAccessRequest: (requestId, decision, approverId, comment) =>
+    request(`/api/approvals/${encodeURIComponent(requestId)}`, {
+      method: 'POST',
+      body: JSON.stringify({
+        decision,
+        approver_id: approverId,
+        comment,
+      }),
+    }),
+
+  getApprovalHistory: (requestId) =>
+    request(
+      `/api/approvals/${encodeURIComponent(requestId)}/history`
+    ),
 }
