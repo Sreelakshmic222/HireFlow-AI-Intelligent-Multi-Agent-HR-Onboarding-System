@@ -1,4 +1,3 @@
-cat > requirements.txt <<'EOF'
 google-adk
 litellm
 python-dotenv
@@ -10,4 +9,3 @@ psycopg[binary]
 alembic
 pypdf
 python-docx
-EOF
